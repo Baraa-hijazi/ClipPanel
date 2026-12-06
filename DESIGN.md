@@ -953,3 +953,32 @@ buttons into the Settings tab that explains them, and entry labels cap at 36 cha
 widest row before, 220 pt after, measured with `NSFont.menuFont`). And the self test is exposed to
 live typing now that the search box is a real field; failures report a stray query when one exists,
 so interference reads as interference rather than as a regression.
+
+### Panel floats above Chrome's password dropdown (2026-12-06)
+
+Reported with a screenshot: Chrome's password dropdown drew over the panel. Cause, read from
+Chromium's source rather than guessed: the autofill popup is a "security surface"
+(`popup_base_view.cc`), which on macOS maps to `kCGScreenSaverWindowLevel - 1`, level 999
+(`native_widget_mac.mm`), deliberately above ordinary popup menus at 101. The panel sat at
+`.floating`, level 3. The dropdown also stays open when the panel appears, because a non-activating
+panel never deactivates Chrome, which is the same property that keeps the user's caret in place.
+
+Fix: `PanelWindow.panelLevel` is `.screenSaver` (1000), one step above. Acceptable for a window
+that is on screen for a moment and hides the instant it loses key focus; the lock screen shield is
+far higher, and a test pins that the panel stays below it.
+
+Consequence handled: the pin-confirmation alert opens while the panel is up, and an alert's level
+is 8, so it would have opened hidden behind the panel while blocking it. Measured by probe:
+`runModal` resets any level set beforehand, so the alert is raised to panel level plus one by a
+zero-delay timer scheduled in `.modalPanel` mode, once the session is running; the window server
+then orders it above the panel. The Touch ID prompt needs nothing, since authentication completes
+before the panel is shown.
+
+Verification: the self test stands in for Chrome's dropdown with a real window at level 999,
+covering the panel and ordered front after it, and reads the true front-to-back order from the
+window server. At the old level it fails (stand-in in front, panel fifth); at the new level the
+panel is frontmost. Not verified live against Chrome itself, which only the user can do.
+
+Possible cost, unverified because it needs a real mouse hover: the tooltips on the panel's icon
+buttons are system tooltip windows at a level this code does not control, and may now appear
+behind the panel. The buttons keep their symbols and accessibility labels either way.

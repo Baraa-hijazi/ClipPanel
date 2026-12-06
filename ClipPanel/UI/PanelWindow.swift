@@ -33,6 +33,22 @@ enum PanelKeyCommand: Equatable {
 /// window and AppKit's responder chain is the reliable place to catch Escape, Return, and the
 /// arrows before the hosting view has an opinion about them.
 final class PanelWindow: NSPanel {
+    /// The level the panel floats at, and why it is this high.
+    ///
+    /// The user summons the panel on purpose, so nothing an app left on screen should cover it.
+    /// `.floating` (3) was not enough: Chrome draws its password and autofill dropdown as a
+    /// "security surface" at `kCGScreenSaverWindowLevel - 1` (999, see Chromium's
+    /// native_widget_mac.mm), deliberately above ordinary popup menus (101), and that dropdown stays
+    /// open when the panel appears because a non-activating panel never deactivates Chrome. So the
+    /// panel sits one step above it, at the screen saver level. It is only ever on screen for a
+    /// moment and hides the instant it loses key focus, which is what makes a level this high
+    /// acceptable. Anything of ours that must appear over the panel has to be raised above this
+    /// (see `PanelController.confirmPinningGuardedEntry`).
+    static let panelLevel = NSWindow.Level.screenSaver
+
+    /// The highest level a third-party popup is known to use (Chrome's security surface).
+    static let highestKnownForeignPopupLevel = Int(CGWindowLevelForKey(.screenSaverWindow)) - 1
+
     /// Returns true when the command was consumed.
     var onKeyCommand: ((PanelKeyCommand) -> Bool)?
 

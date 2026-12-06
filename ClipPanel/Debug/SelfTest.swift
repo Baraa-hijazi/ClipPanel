@@ -91,6 +91,30 @@ enum SelfTest {
                       + "\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none") after")
         check("panel excluded from screen capture", shown.excludedFromScreenCapture)
         check("panel content sits in Liquid Glass", shown.contentIsGlass)
+
+        // Chrome's password dropdown is a window at level 999 that stays open under the panel.
+        // Stand in for it with a real window at that level, covering the panel and ordered to the
+        // front AFTER the panel was shown (the worst case), then ask the window server for the
+        // actual front-to-back order rather than trusting the level arithmetic.
+        check("panel level is above the highest known third-party popup",
+              shown.level > PanelWindow.highestKnownForeignPopupLevel,
+              detail: "panel \(shown.level), Chrome's dropdown \(PanelWindow.highestKnownForeignPopupLevel)")
+        let standIn = NSWindow(contentRect: shown.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        standIn.level = NSWindow.Level(rawValue: PanelWindow.highestKnownForeignPopupLevel)
+        standIn.isReleasedWhenClosed = false
+        standIn.ignoresMouseEvents = true
+        standIn.alphaValue = 0.01
+        standIn.orderFrontRegardless()
+        try? await Task.sleep(for: .milliseconds(150))
+        let onScreen = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        let frontToBack = onScreen.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.intValue }
+        let panelIndex = frontToBack.firstIndex(of: shown.windowNumber)
+        let standInIndex = frontToBack.firstIndex(of: standIn.windowNumber)
+        check("a popup at Chrome's level, raised after the panel, still sits beneath it",
+              panelIndex != nil && standInIndex != nil && panelIndex! < standInIndex!,
+              detail: "front-to-back position: panel \(panelIndex.map(String.init) ?? "not listed"), "
+                      + "stand-in \(standInIndex.map(String.init) ?? "not listed")")
+        standIn.orderOut(nil)
         check("panel sits fully inside a screen", shown.fitsOnAScreen,
               detail: "frame \(NSStringFromRect(shown.frame))")
         check("recorded the app to paste back into",

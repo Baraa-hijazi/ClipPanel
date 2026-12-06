@@ -247,6 +247,19 @@ final class PanelController: NSObject, NSWindowDelegate {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Pin It")
         alert.addButton(withTitle: "Cancel")
+
+        // The panel floats above everything (PanelWindow.panelLevel), and an alert's normal level is
+        // far below that, so left alone this dialog would open hidden behind the panel while still
+        // blocking it. The level has to be applied once the modal session is running: measured,
+        // runModal resets any level set beforehand back to the modal panel level.
+        let raiseAbovePanel = Timer(timeInterval: 0, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                alert.window.level = NSWindow.Level(rawValue: PanelWindow.panelLevel.rawValue + 1)
+                alert.window.orderFrontRegardless()
+            }
+        }
+        RunLoop.main.add(raiseAbovePanel, forMode: .modalPanel)
+
         return alert.runModal() == .alertFirstButtonReturn
     }
 
@@ -300,7 +313,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         )
 
         panel.isFloatingPanel = true
-        panel.level = .floating
+        // After isFloatingPanel, which sets the level to .floating as a side effect.
+        panel.level = PanelWindow.panelLevel
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
@@ -420,6 +434,8 @@ extension PanelController {
         var fitsOnAScreen = false
         var restoreTargetBundleID: String?
         var contentIsGlass = false
+        var level = 0
+        var windowNumber = 0
     }
 
     var diagnostics: Diagnostics {
@@ -434,7 +450,9 @@ extension PanelController {
             frame: frame,
             fitsOnAScreen: NSScreen.screens.contains { $0.visibleFrame.contains(frame) },
             restoreTargetBundleID: appToRestoreFocusTo?.bundleIdentifier,
-            contentIsGlass: window.contentView is NSGlassEffectView
+            contentIsGlass: window.contentView is NSGlassEffectView,
+            level: window.level.rawValue,
+            windowNumber: window.windowNumber
         )
     }
 }
