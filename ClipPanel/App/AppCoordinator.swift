@@ -27,6 +27,8 @@ final class AppCoordinator {
 
     /// Owns every decision about when the keychain is touched (PLAN.md Item 8).
     let pinPersistence: PinPersistence
+    /// Checks for and installs updates, only ever when the user asks.
+    let updates: UpdateController
     @ObservationIgnored
     private var expiryTimer: Timer?
     /// How long after pasting a guarded entry the clipboard gets cleared, if it still holds what
@@ -79,11 +81,18 @@ final class AppCoordinator {
         keystrokes: any KeystrokeSending = SystemKeystrokeSender(),
         authenticator: any Authenticating = SystemAuthenticator(),
         pinKeys: any PinKeyProviding = SystemPinKeys(),
-        pinsFileURL: @escaping () throws -> URL = { try PinStore.defaultFileURL() }
+        pinsFileURL: @escaping () throws -> URL = { try PinStore.defaultFileURL() },
+        updates: UpdateController? = nil
     ) {
         self.pasteboard = pasteboard
         self.authenticator = authenticator
         self.pinPersistence = PinPersistence(keys: pinKeys, fileURL: pinsFileURL)
+        self.updates = updates ?? UpdateController(
+            fetcher: ScriptUpdateFetcher(),
+            installer: BundleUpdateInstaller(),
+            currentVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
+            bundleIdentifier: Bundle.main.bundleIdentifier ?? "com.baraahijazi.ClipPanel"
+        )
 
         // Built through locals rather than self, so each piece can capture the one before it while
         // self is still being initialised.
@@ -462,6 +471,49 @@ final class AppCoordinator {
     }
 
     // MARK: - Windows
+
+    // MARK: - Updates
+
+    /// The menu's "Check for Updates...". This click is the only thing in the app that leads to a
+    /// network connection.
+    func checkForUpdates() {
+        Task {
+            await updates.check()
+            presentUpdateResult()
+        }
+    }
+
+    private func presentUpdateResult() {
+        let alert = NSAlert()
+        switch updates.state {
+        case .upToDate:
+            alert.messageText = "ClipPanel is up to date"
+            alert.informativeText = "You have version \(updates.currentVersion), the latest."
+        case .available(let manifest):
+            alert.messageText = "ClipPanel \(manifest.version) is available"
+            alert.informativeText = "You have \(updates.currentVersion). The update is downloaded from GitHub, checked against the developer's signature, and installed, then ClipPanel reopens. macOS may ask you to allow Accessibility again afterwards."
+            alert.addButton(withTitle: "Install and Relaunch")
+            alert.addButton(withTitle: "Later")
+        case .failed(let error):
+            alert.messageText = "Could not update"
+            alert.informativeText = error.userMessage
+            alert.alertStyle = .warning
+        case .idle, .checking, .installing, .installed:
+            return
+        }
+
+        // An accessory app has to come forward itself, or the alert opens behind everything.
+        NSApp.activate()
+        let response = alert.runModal()
+
+        if case .available = updates.state, response == .alertFirstButtonReturn {
+            Task {
+                // On success this relaunches the app and never returns here.
+                await updates.installAvailable()
+                presentUpdateResult()
+            }
+        }
+    }
 
     /// The tab Settings shows; observed by SettingsView so a caller can pick it before opening.
     var settingsTab: SettingsTab = .general

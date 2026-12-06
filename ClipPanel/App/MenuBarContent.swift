@@ -73,6 +73,11 @@ struct MenuBarContent: View {
 
         Divider()
 
+        Button(coordinator.updates.isBusy ? "Checking for Updates..." : "Check for Updates...") {
+            coordinator.checkForUpdates()
+        }
+        .disabled(coordinator.updates.isBusy)
+
         Button("Settings...") {
             coordinator.showSettings()
         }

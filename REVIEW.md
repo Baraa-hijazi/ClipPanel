@@ -436,3 +436,13 @@ Found while verifying: with the search box now a real text field, anything typed
 test run lands in the panel's query (the panel takes keyboard focus, as designed), filtering the
 list and changing what Escape does. That explains a run where the whole keyboard section failed
 while the user was typing. The self test now names any stray query when a check fails.
+
+---
+
+## Note, 2026-12-06: the update decision was reversed, narrowly
+
+Part 3 rejected auto-update because it requires networking. The user has since asked for an update
+button and accepted the trade-off. What shipped is not auto-update: there is no background or launch
+check, the app's own binary still contains no networking code, and the only network access is a
+bundled script that runs on an explicit click and contacts only this project's GitHub releases.
+Updates are accepted only when signed with the developer's key. See DESIGN.md, "In-app updater".

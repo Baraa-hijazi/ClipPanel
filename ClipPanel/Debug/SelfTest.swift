@@ -32,10 +32,16 @@ enum SelfTest {
         // That filters the list and changes what Escape does, which made keyboard checks fail for
         // reasons unrelated to the code. Every failure now reports a stray query when there is one.
         var strayQueries: Set<String> = []
+        var failedWhileHidden: [String] = []
 
         func check(_ label: String, _ passed: Bool, detail: String = "") {
             if !passed, !coordinator.panelQuery.isEmpty {
                 strayQueries.insert(coordinator.panelQuery)
+            }
+            // The other way a person at the Mac breaks a run: clicking anywhere else dismisses the
+            // panel, and checks that need it open then fail. Recorded so that reads as interference.
+            if !passed, !coordinator.panelIsVisible {
+                failedWhileHidden.append(label)
             }
             let mark = passed ? "PASS" : "FAIL"
             let suffix = detail.isEmpty ? "" : "  (\(detail))"
@@ -436,6 +442,12 @@ enum SelfTest {
             print("INFO  live typing reached the panel during this run (search query: "
                   + strayQueries.sorted().map { "'\($0)'" }.joined(separator: ", ")
                   + "). Failures above are likely that, not the code; rerun with hands off the keyboard.")
+        }
+
+        if !failedWhileHidden.isEmpty {
+            print("INFO  the panel was not on screen when \(failedWhileHidden.count) check(s) failed. "
+                  + "If those checks expect it open, something dismissed it (a click elsewhere does); "
+                  + "rerun with hands off.")
         }
 
         print("----------------------")

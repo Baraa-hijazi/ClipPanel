@@ -4,7 +4,8 @@ Clipboard history for macOS, in the shape of Windows' Win+V. Press a shortcut, s
 you copied, pick one, and it goes back where you were typing.
 
 A menu bar app: no Dock icon, no window until you ask for one. macOS 26 or later, Apple silicon or
-Intel. No dependencies, and no network code of any kind.
+Intel. No dependencies. It never goes online on its own: the only network use is the update check,
+and only when you click it.
 
 ## Versus the clipboard history in Spotlight
 
@@ -23,7 +24,8 @@ ClipPanel is for when you want more than that:
   exclude are never recorded, and an optional guard masks and expires anything that looks like a
   password or access token.
 - **Images and files that paste back faithfully**, screenshots included.
-- **Nothing you can't check**: no network code, and the whole source is here.
+- **Nothing you can't check**: it never goes online unless you click Check for Updates, and the
+  whole source is here.
 
 ## Using it
 
@@ -84,9 +86,13 @@ The honest version, because a clipboard manager is by nature a pile of sensitive
 
 **What it guarantees, and how each one is checked:**
 
-1. **Nothing leaves your Mac.** There is no networking code. `Scripts/verify-release.sh` checks that
-   no networking framework is linked and no networking symbol is imported; the release process also
-   observes a running build with `nettop` to confirm zero connections.
+1. **Nothing you copy leaves your Mac, and the app never goes online by itself.** The app's own
+   program contains no networking code: `Scripts/verify-release.sh` checks that no networking
+   framework is linked, no networking symbol is imported, and no URL appears in it. The single
+   exception is the updater, a short readable script inside the app (`update-fetch.sh`) that runs
+   only when you click Check for Updates, downloads from this project's GitHub releases and nowhere
+   else, and uploads nothing. The same script checks that GitHub is its only host. There is no
+   automatic or background update check.
 2. **Unpinned history never touches disk.** It lives in memory and dies with the process, which is
    why quitting or restarting clears it. A test saves a set of unpinned entries and asserts that no
    file exists afterwards.
@@ -199,7 +205,30 @@ Scripts/audit-logging.sh
 Scripts/verify-release.sh /path/to/ClipPanel.app
 ```
 
+## Updating
+
+Click the menu bar icon and choose **Check for Updates...**. If a newer release exists, ClipPanel
+downloads it from GitHub, verifies it, replaces itself, and reopens. Versions before 0.2.3 have no
+update button and need one last manual install.
+
+An update is installed only if all of this holds: the release's description is signed with the
+developer's private key (the app carries the matching public key, so access to the GitHub account
+alone is not enough to ship you code), the version is newer than yours (a signed older release is
+refused, so you cannot be pushed back onto a version with a known flaw), the download matches the
+signed SHA-256, and the unpacked app is this app at exactly that version. If any check fails,
+nothing is installed and the app says which one.
+
+Because releases are not yet signed with an Apple Developer ID, macOS treats each update as a new
+app: you will be asked to allow Accessibility again, and saved pins show as locked until you unlock
+them.
+
 ## Releasing
+
+Build the release, then `Scripts/make-update-assets.sh <ClipPanel.app> <folder>` produces the zip,
+`update.json`, and its signature; attach all three to the GitHub release. That script needs the
+update-signing key (`Scripts/update-signing.swift`), which lives outside the repository. Keep a
+backup of it: without it, installed copies can never be updated automatically again.
+
 
 `Scripts/package-release.sh` builds, signs, notarizes, staples, and zips. It needs an Apple Developer
 ID certificate in your keychain and a `notarytool` keychain profile, both of which are yours to set

@@ -56,7 +56,7 @@ struct OnboardingView: View {
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 6) {
-                    bullet("Nothing leaves this Mac. ClipPanel has no networking code at all.")
+                    bullet("Nothing you copy leaves this Mac. ClipPanel only goes online when you click Check for Updates.")
                     bullet("Copies marked secret by password managers are never recorded, and never even read.")
                     bullet("History lives in memory only. Quit or restart and it is gone, except what you pin.")
                     bullet("Pinned entries are encrypted on disk, with the key in your login keychain.")

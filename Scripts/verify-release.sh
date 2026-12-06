@@ -51,9 +51,27 @@ fi
 NET_SYMS=$(nm -u "$BIN" 2>/dev/null | grep -cE "URLSession|NSURLConnection|NWConnection|getaddrinfo|CFStreamCreatePairWithSocket" || true)
 check "no networking symbols imported" "$([ "$NET_SYMS" -eq 0 ] && echo pass || echo fail)" "$NET_SYMS found"
 
+# The updater. The app's only networking is the bundled fetch script, run only when the user clicks
+# Check for Updates. So: the script must be present, must name GitHub and no other host, and the
+# main binary must contain neither curl nor any URL of its own.
+FETCH="$APP/Contents/Resources/update-fetch.sh"
+if [ -f "$FETCH" ]; then
+  check "updater fetch script present" pass
+  HOSTS=$(grep -oE "https?://[^/\"' ]+" "$FETCH" | sort -u | tr '\n' ' ')
+  check "fetch script contacts GitHub only" "$([ "$HOSTS" = "https://github.com " ] && echo pass || echo fail)" "hosts: $HOSTS"
+  PLAIN_HTTP=$(grep -c "http://" "$FETCH" || true)
+  check "fetch script never uses plain http" "$([ "$PLAIN_HTTP" -eq 0 ] && echo pass || echo fail)"
+else
+  check "updater fetch script present" fail
+fi
+BIN_CURL=$(strings "$BIN" | grep -ci "curl" || true)
+BIN_URLS=$(strings "$BIN" | grep -cE "https?://" || true)
+check "main binary does not invoke curl itself" "$([ "$BIN_CURL" -eq 0 ] && echo pass || echo fail)" "$BIN_CURL strings"
+check "main binary contains no URLs" "$([ "$BIN_URLS" -eq 0 ] && echo pass || echo fail)" "$BIN_URLS strings"
+
 # Debug affordances must not exist in a shipping build.
 SELFTEST_SYMS=$(nm -a "$BIN" 2>/dev/null | grep -ci selftest || true)
-SELFTEST_STRS=$(strings "$BIN" | grep -c CLIPPANEL_SELFTEST || true)
+SELFTEST_STRS=$(strings "$BIN" | grep -cE "CLIPPANEL_SELFTEST|CLIPPANEL_UPDATE_SELFTEST" || true)
 check "self test compiled out" "$([ "$SELFTEST_SYMS" -eq 0 ] && echo pass || echo fail)" "$SELFTEST_SYMS symbols"
 check "self test environment variable absent" "$([ "$SELFTEST_STRS" -eq 0 ] && echo pass || echo fail)" "$SELFTEST_STRS strings"
 

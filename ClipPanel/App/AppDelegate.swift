@@ -29,9 +29,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // respond to an environment variable at all, and until this was wrapped the variable's name
         // was still sitting in the shipping binary.
         #if DEBUG
+        // Either headless mode: no onboarding window, no keychain, no pins file.
         let isSelfTest = ProcessInfo.processInfo.environment["CLIPPANEL_SELFTEST"] == "1"
+            || ProcessInfo.processInfo.environment["CLIPPANEL_UPDATE_SELFTEST"] != nil
         coordinator.start(presentOnboarding: !isSelfTest, persistPins: !isSelfTest)
         SelfTest.runIfRequested(coordinator: coordinator)
+        UpdateSelfTest.runIfRequested(updates: coordinator.updates)
         #else
         coordinator.start()
         #endif
