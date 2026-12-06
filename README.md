@@ -95,6 +95,10 @@ The honest version, because a clipboard manager is by nature a pile of sensitive
    file lives at `~/Library/Application Support/ClipPanel/pins.enc`, owner-readable only. A test
    asserts the written bytes do not contain the plaintext, and that a tampered file refuses to open
    rather than decrypting into rubbish.
+   ClipPanel only goes near your keychain when pins exist: with nothing pinned it never opens it,
+   and it never raises the keychain password dialog on its own. If saved pins need your approval
+   (which happens after updating an unsigned build), they show as locked in the menu and you
+   choose when to unlock them, or to start fresh.
 4. **Copies your password manager marks as secret are never recorded, and never even read.** The
    decision is made from type identifiers alone, before any payload is fetched. Tests assert the
    payload read count is zero on that path. This cannot be switched off. Two independent guards

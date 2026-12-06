@@ -389,6 +389,20 @@ private struct PrivacySettingsTab: View {
 private struct PermissionsSettingsTab: View {
     let coordinator: AppCoordinator
 
+    @State private var confirmingStartFresh = false
+    @State private var unlockFailed = false
+
+    private var pinsExplanation: String {
+        switch coordinator.pinPersistence.state {
+        case .active, .waitingForFirstPin:
+            "Encrypted on this Mac, with the key in your login keychain. They do not sync to other devices, by design."
+        case .locked:
+            "Locked. Pins saved by an earlier version need your approval to read, which happens after an update because this build is not signed. Unlock asks macOS for the key: type your Mac login password (the one you unlock your Mac with) and choose Always Allow. Until then your saved pins are untouched, and anything you pin now is kept only until you quit."
+        case .unavailable, .disabled:
+            "Not being saved this session, because the keychain or the storage folder could not be used. Pins still work until you quit."
+        }
+    }
+
     private var permissions: PermissionsModel { coordinator.permissions }
 
     var body: some View {
@@ -424,12 +438,35 @@ private struct PermissionsSettingsTab: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Pinned entries")
                     .font(.headline)
-                Text(coordinator.pinsPersist
-                     ? "Encrypted on this Mac, with the key in your login keychain. They do not sync to other devices, by design."
-                     : "Not being saved this session, because macOS did not let ClipPanel read its key from your keychain. Pins still work until you quit. To fix it, quit and reopen ClipPanel; when macOS asks, type your Mac login password (the one you unlock your Mac with) and choose Always Allow.")
+                Text(pinsExplanation)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                if coordinator.pinsLocked {
+                    HStack(spacing: 10) {
+                        Button("Unlock...") {
+                            unlockFailed = !coordinator.unlockPins()
+                        }
+                        Button("Start Fresh...") {
+                            confirmingStartFresh = true
+                        }
+                    }
+                    if unlockFailed {
+                        Text("Still locked. macOS did not release the key.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+            .alert("Discard the pinned entries saved before?", isPresented: $confirmingStartFresh) {
+                Button("Discard and Start Fresh", role: .destructive) {
+                    coordinator.discardLockedPins()
+                    unlockFailed = false
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The pins saved by an earlier version stay encrypted with a key ClipPanel cannot read. Starting fresh deletes them for good. Anything you have pinned since is kept.")
             }
 
             Spacer()

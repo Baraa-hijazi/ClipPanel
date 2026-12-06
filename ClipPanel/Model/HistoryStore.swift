@@ -40,7 +40,10 @@ final class HistoryStore {
 
     /// Seeds the pinned entries restored from disk at launch, ahead of any capture.
     func restore(pinned items: [ClipItem]) {
-        for item in items where item.isPinned {
+        // Skips content already present: pins unlocked mid-session can coincide with something the
+        // user pinned again while they were locked.
+        for item in items where item.isPinned
+            && !self.items.contains(where: { $0.contentHash == item.contentHash }) {
             insert(item)
         }
         Log.app.debug("Restored \(items.count) pinned entries")

@@ -25,8 +25,8 @@ final class AppCoordinator {
     private let panel: PanelController
     private let selection = PanelSelection()
 
-    @ObservationIgnored
-    private var pinStore: PinStore?
+    /// Owns every decision about when the keychain is touched (PLAN.md Item 8).
+    let pinPersistence: PinPersistence
     @ObservationIgnored
     private var expiryTimer: Timer?
     /// How long after pasting a guarded entry the clipboard gets cleared, if it still holds what
@@ -36,10 +36,14 @@ final class AppCoordinator {
     private lazy var lockObserver = ScreenLockObserver { [weak self] in
         self?.handleScreenLock()
     }
-    /// False when the keychain or the file could not be reached. Pins still work for the session,
-    /// they just will not survive a restart, and the user is told rather than being left to
-    /// discover it after a reboot.
-    private(set) var pinsPersist = false
+    /// True when pins are being saved, or will be the moment one exists. False means pins made now
+    /// live in memory only, and the user is told rather than left to discover it after a restart.
+    var pinsPersist: Bool {
+        pinPersistence.state == .active || pinPersistence.state == .waitingForFirstPin
+    }
+
+    /// Saved pins exist but need the user's keychain approval before they can be read.
+    var pinsLocked: Bool { pinPersistence.state == .locked }
 
     private(set) var panelShortcut = AppPreferences.loadShortcut()
 
@@ -73,10 +77,13 @@ final class AppCoordinator {
     init(
         pasteboard: any PasteboardSource & PasteboardWriting = SystemPasteboard(),
         keystrokes: any KeystrokeSending = SystemKeystrokeSender(),
-        authenticator: any Authenticating = SystemAuthenticator()
+        authenticator: any Authenticating = SystemAuthenticator(),
+        pinKeys: any PinKeyProviding = SystemPinKeys(),
+        pinsFileURL: @escaping () throws -> URL = { try PinStore.defaultFileURL() }
     ) {
         self.pasteboard = pasteboard
         self.authenticator = authenticator
+        self.pinPersistence = PinPersistence(keys: pinKeys, fileURL: pinsFileURL)
 
         // Built through locals rather than self, so each piece can capture the one before it while
         // self is still being initialised.
@@ -122,7 +129,13 @@ final class AppCoordinator {
     }
 
     func start(presentOnboarding: Bool = true, persistPins: Bool = true) {
-        if persistPins { setUpPinPersistence() }
+        // Skipped by the self test, which must never reach the real keychain or the real pins file.
+        if persistPins {
+            store.restore(pinned: pinPersistence.start())
+        }
+        store.onPinnedItemsChanged = { [pinPersistence] pinned in
+            pinPersistence.pinnedItemsChanged(pinned)
+        }
 
         monitor.onCapture = { [weak self] item in
             guard let self else { return }
@@ -385,31 +398,23 @@ final class AppCoordinator {
         clearClipboardIfUnchanged(since: changeCount, pasteboard: pasteboard, monitor: monitor)
     }
 
-    /// Restores pinned entries and keeps them saved from here on.
-    ///
-    /// Deliberately skipped by the self test: reading a key written by a previous build makes macOS
-    /// prompt for keychain access, because an ad-hoc signature changes on every rebuild, and a
-    /// prompt would hang a headless run. A Developer ID signed build has a stable identity and does
-    /// not have this problem.
-    private func setUpPinPersistence() {
-        do {
-            let key = try KeychainKey.loadOrCreate()
-            let fileURL = try PinStore.defaultFileURL()
-            let pinStore = PinStore(fileURL: fileURL, key: key)
+    /// Asks macOS for the pins key, which may raise the keychain dialog. Called only from an
+    /// explicit Unlock button, never at launch. Returns false if the pins are still locked.
+    @discardableResult
+    func unlockPins() -> Bool {
+        guard let saved = pinPersistence.unlock() else { return false }
+        store.restore(pinned: saved)
+        // Anything pinned while locked was held in memory only; save the merged set.
+        pinPersistence.pinnedItemsChanged(store.items.filter(\.isPinned))
+        panel.refreshSizeIfVisible()
+        return true
+    }
 
-            store.restore(pinned: pinStore.load())
-            store.onPinnedItemsChanged = { [weak pinStore] pinned in
-                pinStore?.save(pinned)
-            }
-
-            self.pinStore = pinStore
-            pinsPersist = true
-        } catch {
-            pinsPersist = false
-            Log.pins.error(
-                "Pinned entries will not survive a restart this session: \(String(describing: error), privacy: .public)"
-            )
-        }
+    /// Discards the locked pins file and starts over with whatever is pinned right now. The caller
+    /// confirms with the user first; the old pins cannot be recovered afterwards.
+    func discardLockedPins() {
+        pinPersistence.startFresh()
+        pinPersistence.pinnedItemsChanged(store.items.filter(\.isPinned))
     }
 
     // MARK: - Panel

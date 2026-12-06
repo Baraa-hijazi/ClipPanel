@@ -982,3 +982,32 @@ panel is frontmost. Not verified live against Chrome itself, which only the user
 Possible cost, unverified because it needs a real mouse hover: the tooltips on the panel's icon
 buttons are system tooltip windows at a level this code does not control, and may now appear
 behind the panel. The buttons keep their symbols and accessibility labels either way.
+
+### No keychain prompt unless pins depend on it (2026-12-06, PLAN.md Item 8, released in 0.2.2)
+
+Every launch used to read the pins key, even with nothing pinned, so every update of an ad-hoc
+build raised the login keychain password dialog. One user could not satisfy that dialog at all and
+had no pins: the app was demanding a password for a key that protected nothing.
+
+`PinPersistence` now owns the decision, as an observable state machine with an injectable key
+provider: no pins file means the keychain is not consulted at launch and the first pin replaces the
+stale key (delete plus create, neither of which needs the password); a pins file with a silently
+readable key loads as before; a pins file whose key would prompt becomes LOCKED, with no dialog at
+launch, a "Pinned Entries Locked..." menu row, and Unlock or Start Fresh in Settings. While locked
+the file is never overwritten and the key never replaced, so the old pins stay recoverable.
+
+Measured, and it changed the implementation: the login keychain ignores both modern per-query
+"no UI" switches. `kSecUseAuthenticationUIFail` and an `LAContext` with `interactionNotAllowed`
+each raised the dialog in a probe on a throwaway item. Only the deprecated process-wide
+`SecKeychainSetUserInteractionAllowed(false)` gives a silent read, so `loadWithoutPrompting`
+disables interaction for exactly one read and restores it, called through a small protocol shim so
+that one deliberate deprecated call does not litter the build with warnings.
+
+Tests: 14 cases drive the state machine with a fake key provider that counts every keychain
+operation, so "launch with no pins performs zero keychain operations", "the first pin never reads
+the old key", and "locked never overwrites the file" are assertions. `KeychainKey` itself stays
+out of unit tests, as before.
+
+Do not suggest resetting the login keychain to anyone hitting the dialog: on a managed Mac the work
+registration lives there. The dialog wants the Mac login password; a non-Latin keyboard layout
+active in the secure field is a common reason it is rejected.

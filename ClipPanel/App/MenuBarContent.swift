@@ -46,7 +46,11 @@ struct MenuBarContent: View {
                 coordinator.showSettings(tab: .permissions)
             }
         }
-        if !coordinator.pinsPersist {
+        if coordinator.pinsLocked {
+            Button("Pinned Entries Locked...") {
+                coordinator.showSettings(tab: .permissions)
+            }
+        } else if coordinator.pinPersistence.state == .unavailable {
             Button("Pins Not Being Saved...") {
                 coordinator.showSettings(tab: .permissions)
             }

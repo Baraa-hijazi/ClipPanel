@@ -400,7 +400,7 @@ with "Secret Guard is now opt-in" so existing users are not surprised.
 
 ---
 
-## Item 8: No keychain prompt unless pins depend on it (for 0.2.2)
+## Item 8: No keychain prompt unless pins depend on it (DONE, released in 0.2.2)
 
 ### Problem
 

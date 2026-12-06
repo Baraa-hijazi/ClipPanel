@@ -26,14 +26,37 @@ nonisolated enum KeychainKey {
         case unexpectedKeySize(Int)
     }
 
-    /// Returns the existing key, creating and storing one on first use.
-    static func loadOrCreate() throws -> SymmetricKey {
-        if let existing = try load() {
-            return existing
-        }
+    /// Reads the key only if that needs no user interaction; nil when the key is missing or when
+    /// reading it would raise the keychain password dialog.
+    ///
+    /// That dialog appears whenever the running build is not on the key's access list, which with
+    /// ad-hoc signing is after every update. It must never appear at launch on the app's own
+    /// initiative, least of all for a key that protects nothing (PLAN.md Item 8).
+    ///
+    /// Mechanism, measured rather than assumed: the login keychain ignores both per-query switches
+    /// (`kSecUseAuthenticationUIFail` and an `LAContext` with `interactionNotAllowed`), and each
+    /// raised the dialog in a probe. Only the older process-wide switch is honoured, so interaction
+    /// is disabled for exactly the duration of this one read and then restored. Main actor only, so
+    /// no other keychain call of ours can run inside that window.
+    @MainActor
+    static func loadWithoutPrompting() -> SymmetricKey? {
+        let interaction: any LegacyKeychainInteraction = LegacyKeychainInteractionShim()
+        let wasAllowed = interaction.isAllowed
+        interaction.setAllowed(false)
+        defer { interaction.setAllowed(wasAllowed) }
+        return (try? load()) ?? nil
+    }
+
+    /// Discards any existing key and creates a fresh one owned by the running build. Neither step
+    /// needs the keychain password (measured: deleting an item the app is not trusted for succeeds
+    /// silently). Only correct when nothing is encrypted under the old key.
+    @discardableResult
+    static func replace() throws -> SymmetricKey {
+        try delete()
         return try create()
     }
 
+    /// Reads the key, letting macOS ask for the keychain password if it needs to.
     static func load() throws -> SymmetricKey? {
         var query = baseQuery
         query[kSecReturnData as String] = true
@@ -85,5 +108,27 @@ nonisolated enum KeychainKey {
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
+    }
+}
+
+/// `SecKeychainSetUserInteractionAllowed` is deprecated, and is also the only thing the login
+/// keychain honours for a silent read (see `loadWithoutPrompting`). Calling it through a protocol
+/// keeps that one deliberate use from flooding the build with deprecation warnings.
+private protocol LegacyKeychainInteraction {
+    var isAllowed: Bool { get }
+    func setAllowed(_ allowed: Bool)
+}
+
+private nonisolated struct LegacyKeychainInteractionShim: LegacyKeychainInteraction {
+    @available(macOS, deprecated: 10.10)
+    var isAllowed: Bool {
+        var allowed: DarwinBoolean = true
+        SecKeychainGetUserInteractionAllowed(&allowed)
+        return allowed.boolValue
+    }
+
+    @available(macOS, deprecated: 10.10)
+    func setAllowed(_ allowed: Bool) {
+        SecKeychainSetUserInteractionAllowed(allowed)
     }
 }

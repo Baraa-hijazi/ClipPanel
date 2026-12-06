@@ -231,6 +231,15 @@ enum SelfTest {
         // do 11, so the panel is supposed to stay at the capped height until the content actually
         // fits inside it again.
         try? await Task.sleep(for: .milliseconds(150))
+        // A hidden panel is deliberately not resized, and the panel hides the moment the person at the
+        // Mac clicks anywhere else. Without this, that click made the check read a stale height and
+        // fail (seen about one run in four while the user was working). Re-showing measures the real
+        // thing: showing always sizes the panel to its current content.
+        if !coordinator.panelIsVisible {
+            print("INFO  panel was dismissed mid-run (likely a click elsewhere); re-showing to measure")
+            coordinator.showPanel()
+            try? await Task.sleep(for: .milliseconds(200))
+        }
         let shrunk = coordinator.panelDiagnostics
         check("panel shrank once the content fitted again",
               shrunk.frame.height < populated.frame.height,
