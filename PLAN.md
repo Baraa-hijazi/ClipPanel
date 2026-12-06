@@ -397,3 +397,53 @@ with "Secret Guard is now opt-in" so existing users are not surprised.
 - README, onboarding, and REVIEW describe Secret Guard as optional and off by default.
 - `make test`, `make selftest`, `Scripts/verify-release.sh` green on the tagged commit.
 - No em dashes, no attribution lines, in any file or commit.
+
+---
+
+## Item 8: No keychain prompt unless pins depend on it (for 0.2.2)
+
+### Problem
+
+Every launch reads the pinned-entries key from the login keychain, even for a user who has never
+pinned anything. Builds are ad-hoc signed, so after every update the app's identity no longer
+matches the key's access list and macOS asks for the login keychain password. One user cannot
+satisfy that prompt at all, has no pins, and sees it after every reinstall.
+
+### Facts established on 2026-12-06 (probe on a throwaway item, the real one untouched)
+
+- A read with user interaction disabled (`SecKeychainSetUserInteractionAllowed(false)` plus
+  `kSecUseAuthenticationUIFail`) returns a failure status (-25293 on this Mac) and raises no dialog.
+  So the app can tell "this would prompt" silently.
+- `SecItemDelete` on an item the app is not trusted for succeeds with no password.
+- An item the running app creates is readable by it with no prompt.
+
+### Design
+
+`KeychainKey` gains a silent read (`loadWithoutPrompting() -> SymmetricKey?`, nil when missing or
+when reading would need interaction) and `replace()` (delete any existing item, create a fresh one).
+`AppCoordinator.setUpPinPersistence` becomes a three-way decision:
+
+1. **No `pins.enc`**: do not touch the keychain at launch. Persistence is "ready on demand", not
+   failed, so no status row. On the first pin, call `KeychainKey.replace()`: with no pins file the
+   old key protects nothing, so discarding it loses nothing, and the fresh key belongs to the
+   running build. No prompt at any point.
+2. **`pins.enc` exists and the silent read succeeds**: load pins as today. No prompt.
+3. **`pins.enc` exists and the silent read fails**: do NOT prompt at launch. Pins are "locked":
+   the menu shows "Pinned Entries Locked..." leading to Settings, Permissions, which offers
+   **Unlock** (the real keychain prompt, at a moment the user chose) and **Start Fresh** (confirm,
+   then delete `pins.enc` and replace the key). While locked, new pins are held in memory only and
+   `pins.enc` is never overwritten, so the old pins stay recoverable.
+
+### Tests
+
+`KeychainKey` stays out of unit tests (it would touch the real keychain); the decision logic moves
+into a pure function `PinPersistenceDecision.decide(pinsFileExists:silentKeyAvailable:)` with a test
+per row above, plus a `PinStore` test that a locked state never overwrites an existing file. The
+self test asserts that launching with no pins file performs no keychain read (count calls through
+an injected reader).
+
+### Acceptance
+
+On a Mac with no pins: install an update, launch, no keychain dialog. Pin something: no dialog, and
+`pins.enc` appears. On a Mac with pins and a changed identity: no dialog at launch, the locked row
+appears, Unlock raises the dialog, Start Fresh clears it after confirmation.
