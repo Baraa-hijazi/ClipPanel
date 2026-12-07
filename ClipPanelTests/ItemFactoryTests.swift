@@ -91,6 +91,42 @@ struct ItemFactoryTests {
         #expect(thumbnailPNG.count < pngData(width: 900, height: 300).count)
     }
 
+    @Test("A spreadsheet cell copied with a picture of itself is text")
+    func richTextWithRenderedImageIsText() {
+        let snapshot = PasteboardSnapshot(items: [[
+            representation(PasteboardTypes.html, "<table><tr><td>42</td></tr></table>"),
+            representation(PasteboardTypes.plainText, "42"),
+            ClipItem.Representation(type: PasteboardTypes.png, data: pngData(width: 80, height: 20)),
+            representation(PasteboardTypes.rtf, "{\\rtf1 42}"),
+        ]])
+
+        let item = ItemFactory.make(from: snapshot, sourceBundleID: "com.microsoft.Excel")
+        #expect(item?.preview == .text("42"))
+        // Every representation is still stored, so pasting behaves exactly like the original copy.
+        #expect(item?.items.first?.count == 4)
+    }
+
+    @Test("A picture stays a picture when its text is missing or only a placeholder")
+    func pictureWithoutRealTextStaysImage() {
+        let png = ClipItem.Representation(type: PasteboardTypes.png, data: pngData(width: 80, height: 20))
+        let cases: [[ClipItem.Representation]] = [
+            // Copied from a browser: the address rides along as text, with no rich text.
+            [png, representation(PasteboardTypes.plainText, "https://example.com/cat.png")],
+            // Copied out of a document: rich text whose only content is the object placeholder.
+            [png, representation(PasteboardTypes.rtf, "{\\rtf1 }"), representation(PasteboardTypes.plainText, "\u{FFFC}\n")],
+            // Rich text with no plain text at all.
+            [png, representation(PasteboardTypes.rtf, "{\\rtf1 }")],
+        ]
+
+        for representations in cases {
+            let preview = ItemFactory.make(from: PasteboardSnapshot(items: [representations]), sourceBundleID: nil)?.preview
+            guard case .image = preview else {
+                Issue.record("expected an image preview, got \(String(describing: preview))")
+                continue
+            }
+        }
+    }
+
     @Test("File URLs become a list of paths")
     func filePreview() throws {
         let url = URL(fileURLWithPath: "/tmp/example.txt")

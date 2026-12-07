@@ -50,9 +50,15 @@ nonisolated enum ItemFactory {
     // MARK: - Preview derivation
 
     /// Files beat images beat text, matching what the source app is most likely to have meant.
+    /// The one exception is a rich text copy that also carries a picture of itself: Excel, Word
+    /// and PowerPoint put a rendered PNG of the selection next to its text, and the text is
+    /// what was copied.
     static func preview(for snapshot: PasteboardSnapshot) -> ClipItem.Preview? {
         if let paths = filePaths(in: snapshot), !paths.isEmpty {
             return .files(paths)
+        }
+        if let text = renderedText(in: snapshot) {
+            return .text(text)
         }
         if let image = imagePreview(in: snapshot) {
             return image
@@ -61,6 +67,21 @@ nonisolated enum ItemFactory {
             return .text(text)
         }
         return nil
+    }
+
+    /// The text of a copy whose image is only a rendering of that text. Requires real plain
+    /// text and RTF together: a picture copied from a browser has neither, and a picture copied
+    /// out of a document has RTF but only an object placeholder for text.
+    static func renderedText(in snapshot: PasteboardSnapshot) -> String? {
+        let all = snapshot.items.flatMap { $0 }
+        guard all.contains(where: { PasteboardTypes.imageTypes.contains($0.type) }),
+              all.contains(where: { $0.type == PasteboardTypes.rtf }),
+              let plain = all.first(where: { $0.type == PasteboardTypes.plainText })?.data,
+              let string = String(data: plain, encoding: .utf8)
+        else { return nil }
+
+        let text = condense(string.replacingOccurrences(of: "\u{FFFC}", with: ""))
+        return text.isEmpty ? nil : text
     }
 
     private static func filePaths(in snapshot: PasteboardSnapshot) -> [String]? {

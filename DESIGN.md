@@ -1046,3 +1046,14 @@ flag, so an updated app opens without the "Apple could not verify" step a browse
 
 Limits, stated in the README: releases before 0.2.3 need one manual install; unsigned updates look
 like a new app to macOS, so Accessibility must be re-granted and saved pins show as locked.
+
+### Office copies show as text (2026-12-07, released in 0.2.4)
+
+Copying cells from Excel showed a picture in the panel. Excel, Word and PowerPoint put a rendered
+PNG of the selection on the pasteboard next to its HTML, RTF and plain text, and the preview order
+was files, then images, then text. `ItemFactory.renderedText` now takes the text when a copy has an
+image together with both RTF and non-empty plain text (object replacement characters removed).
+Pictures keep their image preview when they lack either: a browser image copy has a URL as plain
+text but no RTF, and a picture copied out of a document has RTF whose text is only the U+FFFC
+placeholder. Storage is unchanged, every representation is kept, so pasting behaves exactly as
+before; the entry is now searchable by its text.
